@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#071014" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>欢欢，圣诞快乐！✨</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='50' font-size='52'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="canvas-container"></div>
+
+    <!-- Opening Curtain (unlocks audio on mobile/WeChat & triggers entrance animation) -->
+    <div id="intro-overlay" class="intro-overlay">
+      <div class="intro-card">
+        <div class="intro-badge" id="intro-badge">MERRY CHRISTMAS · 2026</div>
+        <h1 class="intro-title" id="intro-title">欢欢，圣诞快乐！</h1>
+        <p class="intro-subtitle" id="intro-subtitle">愿星河与雪光常伴左右，把我们的回忆点亮成一棵发光的圣诞树</p>
+        <button id="btn-enter" class="btn-enter" type="button">
+          <span class="btn-enter-glow"></span>
+          <span class="btn-enter-text">点亮圣诞树 ✨</span>
+        </button>
+        <p class="intro-tip">建议开启声音 · 支持横屏/竖屏浏览与 AI 手势互动</p>
+      </div>
+    </div>
+
+    <!-- Minimal Floating HUD -->
+    <header id="hud-top" class="hud-top hidden">
+      <div class="brand">
+        <div class="brand-title" id="hud-title">欢欢，圣诞快乐！</div>
+        <div class="brand-sub" id="hud-subtitle">Merry Christmas, Huanhuan ✨</div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-tips-open" class="icon-btn" type="button" title="操作提示" aria-label="显示操作提示">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </button>
+        <button id="btn-music" class="icon-btn" type="button" title="播放/暂停音乐" aria-label="音乐开关">
+          <svg class="icon-svg music-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+        </button>
+        <button id="btn-ui-toggle" class="icon-btn" type="button" title="纯净视角" aria-label="隐藏或显示界面">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Persistent Operation Guide Card (stays visible until user closes it manually) -->
+    <aside id="tips-card" class="tips-card hidden" aria-label="互动提示">
+      <div class="tips-header">
+        <span class="tips-title">✨ 互动小提示</span>
+        <button id="btn-tips-close" class="mini-close-btn" type="button" aria-label="关闭提示" title="关闭提示">✕</button>
+      </div>
+      <ul class="tips-list">
+        <li><strong>拖拽 / 滚轮</strong>：360° 环绕圣诞树与缩放</li>
+        <li><strong>点击拍立得</strong>：拉近细看照片 · 双击空白切换星河</li>
+        <li><strong>🖐️ 开启手势</strong>：支持 ✊聚树 · 🖐️星河 · 👌看图 · ✌️切下一张</li>
+      </ul>
+    </aside>
+
+    <!-- Restore UI pill when hidden -->
+    <button id="btn-ui-restore" class="ui-restore hidden" type="button" title="显示控制栏">
+      ✨ 显示控制
+    </button>
+
+    <!-- Bottom Controls Dock (adapts cleanly to portrait & landscape) -->
+    <footer id="hud-bottom" class="hud-bottom hidden">
+      <div class="theme-switcher" id="theme-switcher" role="group" aria-label="切换主题"></div>
+
+      <div class="control-pills">
+        <button id="btn-mode" class="pill-btn primary" type="button">
+          <span id="mode-icon">✨</span>
+          <span id="mode-label">散开星河</span>
+        </button>
+        <button id="btn-gallery" class="pill-btn" type="button">
+          <span>🖼️</span>
+          <span>看照片</span>
+        </button>
+        <button id="btn-gesture" class="pill-btn" type="button">
+          <span>🖐️</span>
+          <span id="gesture-label">开启手势</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Photo Focus Controls -->
+    <div id="photo-controls" class="photo-controls hidden">
+      <button id="btn-photo-prev" class="photo-nav-btn" type="button" aria-label="上一张">‹</button>
+      <div class="photo-meta">
+        <div id="photo-caption" class="photo-caption"></div>
+        <div id="photo-counter" class="photo-counter">1 / 12</div>
+      </div>
+      <button id="btn-photo-next" class="photo-nav-btn" type="button" aria-label="下一张">›</button>
+      <button id="btn-photo-close" class="photo-close-btn" type="button" aria-label="关闭预览">✕</button>
+    </div>
+
+    <!-- Persistent AI Gesture Camera Panel & Guide (stays visible until manually closed) -->
+    <aside id="gesture-panel" class="gesture-panel hidden" aria-label="AI手势控制面板">
+      <div class="gesture-header">
+        <span class="gesture-title">🖐️ AI 手势中</span>
+        <button id="btn-gesture-close" class="mini-close-btn" type="button" aria-label="关闭手势" title="关闭手势">✕</button>
+      </div>
+      <div class="gesture-video-wrap">
+        <video id="gesture-video" playsinline muted autoplay></video>
+        <canvas id="gesture-canvas"></canvas>
+      </div>
+      <div class="gesture-status" id="gesture-status">正在初始化手势...</div>
+      <div class="gesture-guide-grid">
+        <span>✊ 聚树</span>
+        <span>🖐️ 星河</span>
+        <span>👌 看图/退</span>
+        <span>✌️ 切照片</span>
+      </div>
+      <div class="gesture-subtip">👋 移动手掌可 360° 旋转</div>
+    </aside>
+
+    <!-- Subtle Transient Notice (used only for errors or brief confirmations) -->
+    <div id="toast" class="toast hidden"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
