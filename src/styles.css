@@ -126,7 +126,97 @@ body {
   font-size: 14px;
   line-height: 1.7;
   color: var(--text-muted);
-  margin-bottom: 26px;
+  margin-bottom: 20px;
+}
+
+/* ============ Password Lock Form ============ */
+.lock-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.lock-hint {
+  font-size: 12.5px;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  opacity: 0.92;
+}
+
+.lock-input-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  align-items: center;
+}
+
+.lock-input {
+  width: 100%;
+  padding: 12px 42px 12px 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 46%, rgba(255, 255, 255, 0.2));
+  background: rgba(8, 13, 20, 0.68);
+  color: #fffdf8;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-align: center;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.lock-input::placeholder {
+  letter-spacing: 0.04em;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.lock-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-glow) 65%, transparent);
+}
+
+.pwd-eye-btn {
+  position: absolute;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lock-error {
+  min-height: 18px;
+  font-size: 12px;
+  color: #ff9ab2;
+  letter-spacing: 0.02em;
+}
+
+.lock-hidden-fields .lock-hint,
+.lock-hidden-fields .lock-input-wrap,
+.lock-hidden-fields .lock-error {
+  display: none;
+}
+
+.shake {
+  animation: cardShake 0.42s ease;
+}
+
+@keyframes cardShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
 }
 
 .btn-enter {
@@ -227,8 +317,31 @@ body {
 
 .top-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   pointer-events: auto;
+}
+
+.time-pill-btn {
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, rgba(255, 255, 255, 0.16));
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.2s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.time-pill-btn:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 16px var(--accent-glow);
+  transform: translateY(-1px);
 }
 
 .icon-btn {
@@ -643,6 +756,17 @@ body {
 
 /* ============ Portrait Phone Fine Tuning ============ */
 @media (max-width: 520px) {
+  .time-pill-btn {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
   .theme-chip {
     padding: 4px 8px;
     font-size: 11px;

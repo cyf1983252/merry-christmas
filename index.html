@@ -15,17 +15,39 @@
   <body>
     <div id="canvas-container"></div>
 
-    <!-- Opening Curtain (unlocks audio on mobile/WeChat & triggers entrance animation) -->
+    <!-- Opening Lock & Curtain (verifies password, unlocks audio on mobile/WeChat & triggers entrance animation) -->
     <div id="intro-overlay" class="intro-overlay">
-      <div class="intro-card">
+      <div class="intro-card" id="intro-card">
         <div class="intro-badge" id="intro-badge">MERRY CHRISTMAS · 2026</div>
         <h1 class="intro-title" id="intro-title">欢欢，圣诞快乐！</h1>
         <p class="intro-subtitle" id="intro-subtitle">愿星河与雪光常伴左右，把我们的回忆点亮成一棵发光的圣诞树</p>
-        <button id="btn-enter" class="btn-enter" type="button">
-          <span class="btn-enter-glow"></span>
-          <span class="btn-enter-text">点亮圣诞树 ✨</span>
-        </button>
-        <p class="intro-tip">建议开启声音 · 支持横屏/竖屏浏览与 AI 手势互动</p>
+
+        <!-- Password Gate Form (shown when accessControl.enabled and not yet unlocked) -->
+        <form id="lock-form" class="lock-form" autocomplete="off">
+          <div class="lock-hint" id="lock-hint">🔒 提示：我们相恋的日子</div>
+          <div class="lock-input-wrap">
+            <input
+              id="lock-input"
+              class="lock-input"
+              type="password"
+              inputmode="numeric"
+              placeholder="请输入专属访问密码"
+              maxlength="32"
+              autocomplete="off"
+              aria-label="访问密码"
+            />
+            <button id="btn-toggle-pwd" class="pwd-eye-btn" type="button" aria-label="显示或隐藏密码" title="显示/隐藏密码">
+              👁
+            </button>
+          </div>
+          <div id="lock-error" class="lock-error" role="alert"></div>
+          <button id="btn-enter" class="btn-enter" type="submit">
+            <span class="btn-enter-glow"></span>
+            <span class="btn-enter-text" id="btn-enter-text">解锁并点亮圣诞树 ✨</span>
+          </button>
+        </form>
+
+        <p class="intro-tip">建议开启声音 · 支持横屏/竖屏雪境漫游与 AI 手势互动</p>
       </div>
     </div>
 
@@ -36,6 +58,9 @@
         <div class="brand-sub" id="hud-subtitle">Merry Christmas, Huanhuan ✨</div>
       </div>
       <div class="top-actions">
+        <button id="btn-time" class="time-pill-btn" type="button" title="切换天色（实时 / 时光循环 / 晨曦 / 雪昼 / 黄昏 / 星夜）">
+          <span id="time-label">🕐 实时天色</span>
+        </button>
         <button id="btn-tips-open" class="icon-btn" type="button" title="操作提示" aria-label="显示操作提示">
           <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10" />
@@ -62,13 +87,15 @@
     <!-- Persistent Operation Guide Card (stays visible until user closes it manually) -->
     <aside id="tips-card" class="tips-card hidden" aria-label="互动提示">
       <div class="tips-header">
-        <span class="tips-title">✨ 互动小提示</span>
+        <span class="tips-title">✨ 雪境漫游提示</span>
         <button id="btn-tips-close" class="mini-close-btn" type="button" aria-label="关闭提示" title="关闭提示">✕</button>
       </div>
       <ul class="tips-list">
-        <li><strong>拖拽 / 滚轮</strong>：360° 环绕圣诞树与缩放</li>
-        <li><strong>点击拍立得</strong>：拉近细看照片 · 双击空白切换星河</li>
-        <li><strong>🖐️ 开启手势</strong>：支持 ✊聚树 · 🖐️星河 · 👌看图 · ✌️切下一张</li>
+        <li><strong>单指拖拽 / 滚轮</strong>：360° 环绕圣诞树与雪林</li>
+        <li><strong>双指平移 / 右键 / WASD</strong>：在雪地空间自由漫游</li>
+        <li><strong>点击拍立得</strong>：拉近看可爱相框 · 双击切换星河</li>
+        <li><strong>右上天色按钮</strong>：切换实时天色 / 时光流转 / 昼夜</li>
+        <li><strong>🖐️ 开启手势</strong>：✊聚树 · 🖐️星河 · 👌看图 · ✌️切图</li>
       </ul>
     </aside>
 
@@ -102,7 +129,7 @@
       <button id="btn-photo-prev" class="photo-nav-btn" type="button" aria-label="上一张">‹</button>
       <div class="photo-meta">
         <div id="photo-caption" class="photo-caption"></div>
-        <div id="photo-counter" class="photo-counter">1 / 12</div>
+        <div id="photo-counter" class="photo-counter">1 / 70</div>
       </div>
       <button id="btn-photo-next" class="photo-nav-btn" type="button" aria-label="下一张">›</button>
       <button id="btn-photo-close" class="photo-close-btn" type="button" aria-label="关闭预览">✕</button>
@@ -128,7 +155,7 @@
       <div class="gesture-subtip">👋 移动手掌可 360° 旋转</div>
     </aside>
 
-    <!-- Subtle Transient Notice (used only for errors or brief confirmations) -->
+    <!-- Subtle Transient Notice -->
     <div id="toast" class="toast hidden"></div>
 
     <script type="module" src="/src/main.ts"></script>

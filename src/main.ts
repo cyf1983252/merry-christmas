@@ -5,6 +5,7 @@ import { loadAllPhotos } from './photoLoader';
 import { ChristmasScene, type SceneMode } from './scene/ChristmasScene';
 import { MusicPlayer } from './audio/MusicPlayer';
 import { HandGestureController } from './gesture/HandGestureController';
+import { isSessionUnlocked, markSessionUnlocked, verifyPassword } from './auth/passwordGate';
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -22,9 +23,18 @@ async function bootstrap() {
 
   const canvasContainer = byId('canvas-container');
   const introOverlay = byId('intro-overlay');
-  const btnEnter = byId<HTMLButtonElement>('btn-enter');
+  const introCard = byId('intro-card');
+  const lockForm = byId<HTMLFormElement>('lock-form');
+  const lockHint = byId('lock-hint');
+  const lockInput = byId<HTMLInputElement>('lock-input');
+  const lockError = byId('lock-error');
+  const btnTogglePwd = byId<HTMLButtonElement>('btn-toggle-pwd');
+  const btnEnterText = byId('btn-enter-text');
+
   const hudTop = byId('hud-top');
   const hudBottom = byId('hud-bottom');
+  const btnTime = byId<HTMLButtonElement>('btn-time');
+  const timeLabel = byId('time-label');
   const btnTipsOpen = byId<HTMLButtonElement>('btn-tips-open');
   const tipsCard = byId('tips-card');
   const btnTipsClose = byId<HTMLButtonElement>('btn-tips-close');
@@ -90,9 +100,12 @@ async function bootstrap() {
     }
   };
 
-  // Initialize 3D Scene
+  // Initialize 3D Snowy Wonderland Scene (renders atmospheric winter sky & snowfall behind lock card)
   const scene = new ChristmasScene(canvasContainer, SITE_CONFIG.defaultTheme, {
     onModeChange: updateModeButton,
+    onTimeLabelChange: (label) => {
+      timeLabel.textContent = label;
+    },
     onFocusChange: (index, total, caption) => {
       if (index === null) {
         photoControls.classList.add('hidden');
@@ -107,6 +120,18 @@ async function bootstrap() {
   });
 
   scene.setTheme(SITE_CONFIG.defaultTheme);
+  timeLabel.textContent = scene.getTimeLabel();
+
+  // Time-of-day switcher pill
+  btnTime.addEventListener('click', () => {
+    const { mode, label } = scene.cycleTimeMode();
+    timeLabel.textContent = label;
+    if (mode === 'cycle') {
+      showToast('已开启「时光流转」：天色将平滑循环演示晨曦→雪昼→黄昏→星夜 ✨', 2800);
+    } else if (mode === 'realtime') {
+      showToast('已切回「实时天色」：跟随当前真实时间明暗变化', 2200);
+    }
+  });
 
   // Build Theme Switcher chips
   let currentTheme: ThemeId = SITE_CONFIG.defaultTheme;
@@ -129,17 +154,38 @@ async function bootstrap() {
     themeSwitcher.appendChild(chip);
   }
 
-  // Load Polaroid photos
-  const photos = await loadAllPhotos();
-  scene.setPhotos(photos);
-
-  // Music Player
+  // Music Player (only plays after password unlock)
   const music = new MusicPlayer(SITE_CONFIG.musicUrl, (isPlaying) => {
     btnMusic.classList.toggle('playing', isPlaying);
   });
 
-  // Opening Curtain Enter Button
-  btnEnter.addEventListener('click', () => {
+  // Configure Password Lock Gate
+  const { enabled: lockEnabled, passwordSha256, hint } = SITE_CONFIG.accessControl;
+  let unlocked = !lockEnabled || isSessionUnlocked(passwordSha256);
+  let photosLoaded = false;
+
+  if (hint) {
+    lockHint.textContent = `🔒 ${hint}`;
+  } else {
+    lockHint.style.display = 'none';
+  }
+
+  if (unlocked) {
+    lockForm.classList.add('lock-hidden-fields');
+    btnEnterText.textContent = '点亮圣诞树 ✨';
+  }
+
+  btnTogglePwd.addEventListener('click', () => {
+    const isHidden = lockInput.type === 'password';
+    lockInput.type = isHidden ? 'text' : 'password';
+    btnTogglePwd.textContent = isHidden ? '🙈' : '👁';
+  });
+
+  lockInput.addEventListener('input', () => {
+    lockError.textContent = '';
+  });
+
+  const enterAndReveal = () => {
     introOverlay.classList.add('fade-out');
     hudTop.classList.remove('hidden');
     hudBottom.classList.remove('hidden');
@@ -147,6 +193,47 @@ async function bootstrap() {
     syncTipsVisibility();
     scene.enterExperience();
     void music.play();
+
+    // Only load personal photos AFTER password gate is passed!
+    if (!photosLoaded) {
+      photosLoaded = true;
+      void loadAllPhotos().then((photos) => {
+        scene.setPhotos(photos);
+      });
+    }
+  };
+
+  lockForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (unlocked) {
+      enterAndReveal();
+      return;
+    }
+
+    const typed = lockInput.value.trim();
+    if (!typed) {
+      lockError.textContent = '请先输入密码哦 ✨';
+      introCard.classList.remove('shake');
+      void introCard.offsetWidth;
+      introCard.classList.add('shake');
+      lockInput.focus();
+      return;
+    }
+
+    const ok = await verifyPassword(typed, passwordSha256);
+    if (!ok) {
+      lockError.textContent = '密码不太对哦，再想想我们相恋的日子 ✨';
+      introCard.classList.remove('shake');
+      void introCard.offsetWidth;
+      introCard.classList.add('shake');
+      lockInput.select();
+      return;
+    }
+
+    unlocked = true;
+    markSessionUnlocked(passwordSha256);
+    lockError.textContent = '';
+    enterAndReveal();
   });
 
   btnMusic.addEventListener('click', () => {
@@ -182,6 +269,7 @@ async function bootstrap() {
   btnPhotoClose.addEventListener('click', () => scene.clearFocus());
 
   window.addEventListener('keydown', (e) => {
+    if (!unlocked || document.activeElement instanceof HTMLInputElement) return;
     if (e.key === 'ArrowRight') scene.focusNextPhoto(1);
     else if (e.key === 'ArrowLeft') scene.focusNextPhoto(-1);
     else if (e.key === 'Escape') scene.clearFocus();
@@ -192,7 +280,7 @@ async function bootstrap() {
     }
   });
 
-  // Optional AI Hand Gesture Controller (panel & prompts stay visible until user closes)
+  // Optional AI Hand Gesture Controller
   const gesture = new HandGestureController(gestureVideo, gestureCanvas, {
     onStatus: (text) => {
       gestureStatus.textContent = text;

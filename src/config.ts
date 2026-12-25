@@ -9,6 +9,15 @@ export interface PhotoItem {
   date?: string;
 }
 
+export interface AccessControlConfig {
+  /** Whether visitors must enter the access password before viewing photos & tree */
+  enabled: boolean;
+  /** SHA-256 hex digest of the access password (never stores plaintext in repo) */
+  passwordSha256: string;
+  /** Warm hint displayed on the password lock card */
+  hint: string;
+}
+
 export interface SiteConfig {
   /** Main title on intro screen & top-left HUD */
   title: string;
@@ -22,9 +31,11 @@ export interface SiteConfig {
   defaultTheme: ThemeId;
   /** Optional custom music URL (put your mp3 in public/music/bgm.mp3) */
   musicUrl: string;
+  /** Password lock configuration */
+  accessControl: AccessControlConfig;
   /**
    * Optional manual caption overrides keyed by filename (without folder),
-   * e.g. { "01.jpg": { caption: "第一次一起看雪", date: "2025.12.25" } }
+   * e.g. { "01.jpg": { caption: "第一次一起看雪", date: "2026.09.19" } }
    */
   photoCaptions: Record<string, { caption?: string; date?: string }>;
 }
@@ -36,5 +47,10 @@ export const SITE_CONFIG: SiteConfig = {
   hudSubtitle: 'Merry Christmas, Huanhuan ✨',
   defaultTheme: 'luxury',
   musicUrl: './music/bgm.mp3',
+  accessControl: {
+    enabled: true,
+    passwordSha256: 'b00f279c3361cd9b924749961fefa68accd8e2c12bc88921ee7d71704c87486e',
+    hint: '提示：我们相恋的日子'
+  },
   photoCaptions: {}
 };

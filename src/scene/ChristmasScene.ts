@@ -5,13 +5,16 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { THEMES, type ThemeId, type ThemePalette } from '../themes';
-import type { LoadedPhoto } from '../photoLoader';
+import { createCuteBackCardTexture, type LoadedPhoto } from '../photoLoader';
+import { DynamicSkyClock, getTimeModeLabel, type TimeMode } from './SkySystem';
+import { buildSnowWonderland, type SnowWorldHandles } from './SnowWorldBuilder';
 
 export type SceneMode = 'tree' | 'scatter';
 
 export interface SceneCallbacks {
   onFocusChange: (index: number | null, total: number, caption: string) => void;
   onModeChange: (mode: SceneMode) => void;
+  onTimeLabelChange?: (label: string) => void;
 }
 
 interface OrnamentDatum {
@@ -57,13 +60,11 @@ const FOLIAGE_VERTEX = /* glsl */ `
     float s = smoothstep(0.0, 1.0, uScatter);
     vec3 pos = mix(position, aScatterPos, s);
 
-    // Magical golden vortex swirl mid-transition
     float swirl = s * (1.0 - s) * 2.5;
     float cs = cos(swirl + aSeed * 0.5);
     float sn = sin(swirl + aSeed * 0.5);
     pos.xz = mat2(cs, -sn, sn, cs) * pos.xz;
 
-    // Gentle living breeze & nebula drift
     float breathe = sin(uTime * 1.4 + aSeed * 6.2831) * (0.04 + s * 0.2);
     pos.y += breathe;
     pos.x += cos(uTime * 0.9 + aSeed * 12.0) * (0.02 + s * 0.13);
@@ -74,11 +75,10 @@ const FOLIAGE_VERTEX = /* glsl */ `
     float twinkle = 0.65 + 0.35 * sin(uTime * (2.2 + aSeed * 2.5) + aSeed * 31.4);
     float sparkleFlag = step(0.88, aMix);
     vec3 baseCol = mix(uColorPrimary, uColorSecondary, aMix);
-    // Gentle apex brightness control so tree tip stays crisp and richly defined
     float apexFade = 1.0 - smoothstep(4.0, 7.2, position.y) * 0.45 * (1.0 - s);
-    vColor = mix(baseCol * 0.9, uColorSparkle * 1.18, sparkleFlag * (0.55 + 0.45 * twinkle)) * apexFade;
+    vColor = mix(baseCol * 0.92, uColorSparkle * 1.2, sparkleFlag * (0.55 + 0.45 * twinkle)) * apexFade;
     vSparkle = sparkleFlag;
-    vAlpha = mix(0.72, 0.96, sparkleFlag) * (0.8 + 0.2 * twinkle) * apexFade;
+    vAlpha = mix(0.75, 0.96, sparkleFlag) * (0.8 + 0.2 * twinkle) * apexFade;
 
     float sizeScale = mix(0.92, 1.18, s) * (0.86 + 0.26 * twinkle);
     gl_PointSize = aSize * sizeScale * uPixelRatio * (215.0 / max(-mvPos.z, 1.0));
@@ -95,7 +95,6 @@ const FOLIAGE_FRAGMENT = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // Crisp fine-grain jewel-like core instead of muddy large blur
     float core = smoothstep(0.5, 0.12, d);
     float hot = exp(-d * d * mix(22.0, 34.0, vSparkle));
     vec3 col = vColor * (0.68 + hot * 0.85);
@@ -147,7 +146,7 @@ const RIBBON_FRAGMENT = /* glsl */ `
   }
 `;
 
-const SNOW_VERTEX = /* glsl */ `
+const DUST_VERTEX = /* glsl */ `
   attribute float aSpeed;
   attribute float aPhase;
   attribute float aSize;
@@ -159,21 +158,21 @@ const SNOW_VERTEX = /* glsl */ `
 
   void main() {
     vec3 pos = position;
-    float fall = mod(pos.y - uTime * aSpeed + 16.0, 32.0) - 16.0;
-    pos.y = fall;
-    pos.x += sin(uTime * 0.6 + aPhase) * 0.65;
-    pos.z += cos(uTime * 0.5 + aPhase * 1.3) * 0.65;
+    float rise = mod(pos.y + uTime * aSpeed + 14.0, 26.0) - 8.0;
+    pos.y = rise;
+    pos.x += sin(uTime * 0.65 + aPhase) * 0.75;
+    pos.z += cos(uTime * 0.55 + aPhase * 1.3) * 0.75;
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
 
-    float edgeFade = smoothstep(-16.0, -11.0, fall) * smoothstep(16.0, 11.0, fall);
-    vAlpha = edgeFade * (0.38 + 0.42 * sin(uTime * 1.8 + aPhase));
+    float edgeFade = smoothstep(-8.0, -4.0, rise) * smoothstep(18.0, 13.0, rise);
+    vAlpha = edgeFade * (0.35 + 0.45 * sin(uTime * 2.0 + aPhase));
     gl_PointSize = aSize * uPixelRatio * (195.0 / max(-mvPos.z, 1.0));
   }
 `;
 
-const SNOW_FRAGMENT = /* glsl */ `
+const DUST_FRAGMENT = /* glsl */ `
   uniform vec3 uColor;
   varying float vAlpha;
 
@@ -185,41 +184,7 @@ const SNOW_FRAGMENT = /* glsl */ `
   }
 `;
 
-const SKY_STARS_VERTEX = /* glsl */ `
-  attribute float aSize;
-  attribute float aPhase;
-  attribute vec3 aColor;
-
-  uniform float uTime;
-  uniform float uPixelRatio;
-
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mvPos;
-
-    float twinkle = 0.58 + 0.42 * sin(uTime * (1.2 + aPhase * 0.45) + aPhase * 12.56);
-    vColor = aColor;
-    vAlpha = twinkle * 0.92;
-    gl_PointSize = aSize * uPixelRatio * (0.85 + 0.25 * twinkle);
-  }
-`;
-
-const SKY_STARS_FRAGMENT = /* glsl */ `
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    float d = length(gl_PointCoord - 0.5);
-    if (d > 0.5) discard;
-    float core = exp(-d * d * 24.0);
-    gl_FragColor = vec4(vColor, core * vAlpha);
-  }
-`;
-
-const GROUND_VERTEX = /* glsl */ `
+const GROUND_GLOW_VERTEX = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -227,7 +192,7 @@ const GROUND_VERTEX = /* glsl */ `
   }
 `;
 
-const GROUND_FRAGMENT = /* glsl */ `
+const GROUND_GLOW_FRAGMENT = /* glsl */ `
   uniform vec3 uGlowColor;
   uniform float uTime;
   uniform float uOpacity;
@@ -238,21 +203,14 @@ const GROUND_FRAGMENT = /* glsl */ `
     float r = length(p);
     if (r > 1.0) discard;
 
-    // Soft glowing starlight reflection pool directly beneath the Christmas tree
-    float corePool = exp(-r * r * 12.0) * 0.48;
-    float midGlow = exp(-r * r * 3.2) * 0.16;
+    float corePool = exp(-r * r * 11.0) * 0.46;
+    float midGlow = exp(-r * r * 3.4) * 0.14;
+    float ring1 = smoothstep(0.016, 0.0, abs(r - 0.34)) * 0.16;
+    float pulse = 0.88 + 0.12 * sin(uTime * 1.5 - r * 9.0);
 
-    // Subtle icy frost rings for spatial depth & perspective
-    float ring1 = smoothstep(0.015, 0.0, abs(r - 0.25)) * 0.22;
-    float ring2 = smoothstep(0.014, 0.0, abs(r - 0.46)) * 0.12;
-    float ring3 = smoothstep(0.018, 0.0, abs(r - 0.68)) * 0.06;
-    float pulse = 0.88 + 0.12 * sin(uTime * 1.6 - r * 10.0);
-
-    float edgeFade = smoothstep(1.0, 0.28, r);
-    float alpha = (corePool + midGlow + (ring1 + ring2 + ring3) * pulse) * edgeFade * uOpacity;
-    vec3 col = mix(vec3(0.45, 0.62, 0.78), uGlowColor, clamp(corePool * 2.4 + 0.35, 0.0, 1.0));
-
-    gl_FragColor = vec4(col, alpha);
+    float edgeFade = smoothstep(1.0, 0.3, r);
+    float alpha = (corePool + midGlow + ring1 * pulse) * edgeFade * uOpacity;
+    gl_FragColor = vec4(uGlowColor, alpha);
   }
 `;
 
@@ -272,7 +230,6 @@ function createStarHaloTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Delicate crisp 4-point star glint
   ctx.save();
   ctx.translate(half, half);
   for (let i = 0; i < 2; i++) {
@@ -288,28 +245,6 @@ function createStarHaloTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createBackCardTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 320;
-  c.height = 390;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#efe9dc';
-  ctx.fillRect(0, 0, 320, 390);
-  ctx.strokeStyle = 'rgba(186, 152, 86, 0.42)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(16, 16, 288, 358);
-  ctx.fillStyle = 'rgba(176, 140, 74, 0.62)';
-  ctx.font = 'italic 26px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Merry Christmas', 160, 184);
-  ctx.font = '30px serif';
-  ctx.fillText('✦', 160, 232);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
   return tex;
 }
 
@@ -334,15 +269,15 @@ export class ChristmasScene {
   private rimLight: THREE.PointLight;
   private starLight: THREE.PointLight;
 
-  // Scenic backdrop & 3D ground stage
-  private backdropMat!: THREE.MeshBasicMaterial;
-  private skyStarsMat!: THREE.ShaderMaterial;
-  private groundMat!: THREE.ShaderMaterial;
+  // Dynamic Day-Night Sky & Rich 3D Snowy Wonderland
+  private skyClock = new DynamicSkyClock();
+  private snowWorld: SnowWorldHandles;
+  private groundGlowMat!: THREE.ShaderMaterial;
+  private lastEmittedTimeLabel = '';
 
   // Tree components
   private foliageMat!: THREE.ShaderMaterial;
   private ribbonMat!: THREE.ShaderMaterial;
-  private snowMat!: THREE.ShaderMaterial;
   private dustMat!: THREE.ShaderMaterial;
   private baubleMesh!: THREE.InstancedMesh;
   private crystalMesh!: THREE.InstancedMesh;
@@ -366,8 +301,6 @@ export class ChristmasScene {
   // Theme interpolation
   private activeTheme: ThemePalette;
   private targetTheme: ThemePalette;
-  private currentBg = new THREE.Color();
-  private currentFog = new THREE.Color();
   private currentBackdropTint = new THREE.Color();
   private currentGroundGlow = new THREE.Color();
   private currentFoliagePrimary = new THREE.Color();
@@ -375,27 +308,34 @@ export class ChristmasScene {
   private currentFoliageSparkle = new THREE.Color();
   private currentRibbonA = new THREE.Color();
   private currentRibbonB = new THREE.Color();
-  private currentSnow = new THREE.Color();
   private currentDust = new THREE.Color();
   private currentStar = new THREE.Color();
   private currentStarEmissive = new THREE.Color();
   private currentFrameRim = new THREE.Color();
   private themeLerp = 1;
 
-  // Orbit camera control (responsive to portrait & landscape)
-  private orbitTheta = 0.25;
-  private orbitPhi = 1.46;
-  private orbitRadius = 19.2;
-  private targetTheta = 0.25;
-  private targetPhi = 1.46;
-  private targetRadius = 19.2;
+  // Dynamic 3D Spatial Exploration Camera (orbit + pitch + pan/roam inside snowy clearing!)
+  private orbitTheta = 0.35;
+  private orbitPhi = 1.44;
+  private orbitRadius = 19.6;
+  private targetTheta = 0.35;
+  private targetPhi = 1.44;
+  private targetRadius = 19.6;
+  private baseResponsiveRadius = 19.6;
+
+  private panTarget = new THREE.Vector3(0, 0.7, 0);
+  private panCurrent = new THREE.Vector3(0, 0.7, 0);
+  private lastUserInteractionAt = -10;
+  private pressedKeys = new Set<string>();
   private gestureSpinVelocity = 0;
 
   // Pointer & touch tracking
   private activePointers = new Map<number, { x: number; y: number }>();
   private isDragging = false;
+  private isPanning = false;
   private dragMoved = 0;
   private lastPinchDist = 0;
+  private lastMidPoint = { x: 0, y: 0 };
   private lastTapTime = 0;
   private raycaster = new THREE.Raycaster();
 
@@ -425,20 +365,17 @@ export class ChristmasScene {
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.02;
     container.appendChild(this.renderer.domElement);
 
     // Scene & Environment
     this.scene = new THREE.Scene();
-    this.currentBg.set(this.activeTheme.bgHex);
-    this.currentFog.set(this.activeTheme.fogHex);
-    this.scene.background = this.currentBg;
-    this.scene.fog = new THREE.FogExp2(this.currentFog.getHex(), 0.011);
+    this.scene.fog = new THREE.FogExp2(0x0a1526, 0.0115);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.95;
+    this.scene.environmentIntensity = 0.9;
     pmrem.dispose();
 
     // Camera
@@ -446,10 +383,10 @@ export class ChristmasScene {
       44,
       container.clientWidth / container.clientHeight,
       0.1,
-      200
+      240
     );
 
-    // Post-processing with 4x Hardware MSAA RenderTarget for razor-sharp edges & HDR clarity!
+    // 4x Hardware MSAA HDR Post-Processing
     const rt = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(container.clientWidth * this.pixelRatio)),
       Math.max(1, Math.floor(container.clientHeight * this.pixelRatio)),
@@ -471,19 +408,19 @@ export class ChristmasScene {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // Lights
-    this.ambientLight = new THREE.AmbientLight(this.activeTheme.ambientLight, 0.95);
+    // Lights (dynamically modulated by time of day!)
+    this.ambientLight = new THREE.AmbientLight('#466080', 0.95);
     this.scene.add(this.ambientLight);
 
-    this.keyLight = new THREE.DirectionalLight(this.activeTheme.keyLight, 2.3);
-    this.keyLight.position.set(10, 16, 12);
+    this.keyLight = new THREE.DirectionalLight('#ffe8bd', 2.0);
+    this.keyLight.position.set(14, 22, 16);
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.PointLight(this.activeTheme.rimLight, 26, 38, 1.4);
+    this.rimLight = new THREE.PointLight(this.activeTheme.rimLight, 24, 38, 1.4);
     this.rimLight.position.set(-9, 3, -8);
     this.scene.add(this.rimLight);
 
-    this.starLight = new THREE.PointLight(this.activeTheme.starEmissive, 14, 18, 1.6);
+    this.starLight = new THREE.PointLight(this.activeTheme.starEmissive, 15, 20, 1.6);
     this.starLight.position.set(0, 7.6, 0);
     this.scene.add(this.starLight);
 
@@ -496,13 +433,13 @@ export class ChristmasScene {
     this.rootGroup.add(this.polaroidGroup);
 
     this.initThemeColors(this.activeTheme);
-    this.buildScenicBackdrop();
-    this.buildSnowyGround();
+    this.snowWorld = buildSnowWonderland(this.scene, this.rootGroup, this.isMobile, this.pixelRatio);
+    this.buildTreeBaseGlow();
     this.buildFoliage();
     this.buildRibbon();
     this.buildOrnaments();
     this.buildCrownStar();
-    this.buildSnowAndDust();
+    this.buildMagicDust();
     this.updateResponsiveFraming(true);
     this.bindEvents();
 
@@ -517,120 +454,30 @@ export class ChristmasScene {
     this.currentFoliageSparkle.set(theme.foliageSparkle);
     this.currentRibbonA.set(theme.ribbonColorA);
     this.currentRibbonB.set(theme.ribbonColorB);
-    this.currentSnow.set(theme.snowColor);
     this.currentDust.set(theme.dustColor);
     this.currentStar.set(theme.starColor);
     this.currentStarEmissive.set(theme.starEmissive);
     this.currentFrameRim.set(theme.frameRimColor);
   }
 
-  /**
-   * 360° panoramic winter night alpine sky dome for genuine 3D depth & spatial parallax.
-   */
-  private buildScenicBackdrop() {
-    const domeGeo = new THREE.SphereGeometry(86, 64, 32);
-    this.backdropMat = new THREE.MeshBasicMaterial({
-      color: this.currentBackdropTint,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false
-    });
-
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin('use-credentials');
-    loader.load('./bg/winter-sky.jpg', (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.mapping = THREE.EquirectangularReflectionMapping;
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-      this.backdropMat.map = tex;
-      this.backdropMat.needsUpdate = true;
-    });
-
-    const dome = new THREE.Mesh(domeGeo, this.backdropMat);
-    dome.renderOrder = -10;
-    this.scene.add(dome);
-
-    // Crisp real-time 3D GLSL twinkling starfield inside the upper celestial dome (never pixelates!)
-    const starCount = this.isMobile ? 1400 : 2400;
-    const starPos = new Float32Array(starCount * 3);
-    const starSizes = new Float32Array(starCount);
-    const starPhases = new Float32Array(starCount);
-    const starColors = new Float32Array(starCount * 3);
-    const palette = [
-      new THREE.Color('#fffdf5'),
-      new THREE.Color('#d8ecff'),
-      new THREE.Color('#ffe5b8'),
-      new THREE.Color('#e2f0ff')
-    ];
-
-    for (let i = 0; i < starCount; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      // Upper hemisphere above horizon
-      const cosPhi = 0.06 + Math.pow(Math.random(), 0.72) * 0.94;
-      const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
-      const r = 74;
-
-      starPos[i * 3] = r * sinPhi * Math.cos(theta);
-      starPos[i * 3 + 1] = r * cosPhi - 4.0;
-      starPos[i * 3 + 2] = r * sinPhi * Math.sin(theta);
-
-      starSizes[i] = Math.random() < 0.88 ? 1.4 + Math.random() * 1.4 : 2.8 + Math.random() * 1.8;
-      starPhases[i] = Math.random() * Math.PI * 2;
-
-      const c = palette[i % palette.length];
-      starColors[i * 3] = c.r;
-      starColors[i * 3 + 1] = c.g;
-      starColors[i * 3 + 2] = c.b;
-    }
-
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
-    starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
-    starGeo.setAttribute('aColor', new THREE.BufferAttribute(starColors, 3));
-
-    this.skyStarsMat = new THREE.ShaderMaterial({
-      vertexShader: SKY_STARS_VERTEX,
-      fragmentShader: SKY_STARS_FRAGMENT,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: this.pixelRatio }
-      }
-    });
-
-    const skyStars = new THREE.Points(starGeo, this.skyStarsMat);
-    skyStars.frustumCulled = false;
-    skyStars.renderOrder = -8;
-    this.scene.add(skyStars);
-  }
-
-  /**
-   * Grounded icy-snow stage directly beneath the tree with radial reflection glow
-   * so the tree feels anchored in 3D space instead of floating in darkness.
-   */
-  private buildSnowyGround() {
-    const groundGeo = new THREE.CircleGeometry(24, 72);
-    this.groundMat = new THREE.ShaderMaterial({
-      vertexShader: GROUND_VERTEX,
-      fragmentShader: GROUND_FRAGMENT,
+  private buildTreeBaseGlow() {
+    const glowGeo = new THREE.CircleGeometry(13.5, 64);
+    this.groundGlowMat = new THREE.ShaderMaterial({
+      vertexShader: GROUND_GLOW_VERTEX,
+      fragmentShader: GROUND_GLOW_FRAGMENT,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       uniforms: {
         uGlowColor: { value: this.currentGroundGlow },
         uTime: { value: 0 },
-        uOpacity: { value: 1.0 }
+        uOpacity: { value: 0.9 }
       }
     });
-    const ground = new THREE.Mesh(groundGeo, this.groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -6.25;
-    this.rootGroup.add(ground);
+    const mesh = new THREE.Mesh(glowGeo, this.groundGlowMat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = -6.22;
+    this.rootGroup.add(mesh);
   }
 
   private sampleTreePoint(uHeight: number, radiusScale = 1.0): THREE.Vector3 {
@@ -653,7 +500,7 @@ export class ChristmasScene {
     const r = minR + Math.pow(Math.random(), 0.75) * (maxR - minR);
     return new THREE.Vector3(
       r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi) * 0.78,
+      r * Math.cos(phi) * 0.75 + 0.8,
       r * Math.sin(phi) * Math.sin(theta)
     );
   }
@@ -728,7 +575,7 @@ export class ChristmasScene {
       const strand = i % 2;
       const t = i / count;
       const angle = t * Math.PI * 2 * turns + strand * Math.PI;
-      const r = (4.85 * Math.pow(1 - t, 0.9) + 0.12) + (Math.random() - 0.5) * 0.12;
+      const r = 4.85 * Math.pow(1 - t, 0.9) + 0.12 + (Math.random() - 0.5) * 0.12;
       const y = baseY + t * height + (Math.random() - 0.5) * 0.1;
 
       treePos[i * 3] = Math.cos(angle) * r;
@@ -738,7 +585,7 @@ export class ChristmasScene {
       const ringAngle = t * Math.PI * 4 + strand * Math.PI;
       const ringR = 7.5 + (Math.random() - 0.5) * 4.5;
       scatterPos[i * 3] = Math.cos(ringAngle) * ringR;
-      scatterPos[i * 3 + 1] = (Math.random() - 0.5) * 6.5;
+      scatterPos[i * 3 + 1] = (Math.random() - 0.5) * 6.5 + 1.0;
       scatterPos[i * 3 + 2] = Math.sin(ringAngle) * ringR;
 
       progress[i] = t;
@@ -775,7 +622,6 @@ export class ChristmasScene {
     const baubleCount = this.isMobile ? 220 : 350;
     const crystalCount = this.isMobile ? 80 : 130;
 
-    // Higher-resolution spheres so baubles look mirror-smooth with zero faceted edges
     const sphereGeo = new THREE.SphereGeometry(0.19, 28, 24);
     const sphereMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -831,7 +677,6 @@ export class ChristmasScene {
     this.starGroup = new THREE.Group();
     this.starGroup.position.set(0, 7.65, 0);
 
-    // Crisp faceted 5-pointed sculpted 3D gold star (high specular definition, no blinding washout)
     const shape = new THREE.Shape();
     const outerR = 0.86;
     const innerR = 0.35;
@@ -866,7 +711,6 @@ export class ChristmasScene {
     const starMesh = new THREE.Mesh(geo, this.starMeshMat);
     this.starGroup.add(starMesh);
 
-    // Subtle delicate pinpoint halo (enhances sparkle without obscuring star facets)
     this.starHaloMat = new THREE.SpriteMaterial({
       map: createStarHaloTexture(),
       color: this.currentStar,
@@ -882,45 +726,7 @@ export class ChristmasScene {
     this.rootGroup.add(this.starGroup);
   }
 
-  private buildSnowAndDust() {
-    const snowCount = this.isMobile ? 550 : 1050;
-    const snowPos = new Float32Array(snowCount * 3);
-    const snowSpeed = new Float32Array(snowCount);
-    const snowPhase = new Float32Array(snowCount);
-    const snowSize = new Float32Array(snowCount);
-
-    for (let i = 0; i < snowCount; i++) {
-      snowPos[i * 3] = (Math.random() - 0.5) * 44;
-      snowPos[i * 3 + 1] = (Math.random() - 0.5) * 32;
-      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
-      snowSpeed[i] = 0.72 + Math.random() * 1.4;
-      snowPhase[i] = Math.random() * Math.PI * 2;
-      snowSize[i] = 0.14 + Math.random() * 0.22;
-    }
-
-    const snowGeo = new THREE.BufferGeometry();
-    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-    snowGeo.setAttribute('aSpeed', new THREE.BufferAttribute(snowSpeed, 1));
-    snowGeo.setAttribute('aPhase', new THREE.BufferAttribute(snowPhase, 1));
-    snowGeo.setAttribute('aSize', new THREE.BufferAttribute(snowSize, 1));
-
-    this.snowMat = new THREE.ShaderMaterial({
-      vertexShader: SNOW_VERTEX,
-      fragmentShader: SNOW_FRAGMENT,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: this.pixelRatio },
-        uColor: { value: this.currentSnow }
-      }
-    });
-
-    const snowPoints = new THREE.Points(snowGeo, this.snowMat);
-    snowPoints.frustumCulled = false;
-    this.scene.add(snowPoints);
-
+  private buildMagicDust() {
     const dustCount = this.isMobile ? 280 : 520;
     const dustPos = new Float32Array(dustCount * 3);
     const dustSpeed = new Float32Array(dustCount);
@@ -928,12 +734,12 @@ export class ChristmasScene {
     const dustSize = new Float32Array(dustCount);
 
     for (let i = 0; i < dustCount; i++) {
-      const r = 4.5 + Math.random() * 14;
+      const r = 4.0 + Math.random() * 18;
       const a = Math.random() * Math.PI * 2;
       dustPos[i * 3] = Math.cos(a) * r;
-      dustPos[i * 3 + 1] = (Math.random() - 0.5) * 24;
+      dustPos[i * 3 + 1] = Math.random() * 24 - 7;
       dustPos[i * 3 + 2] = Math.sin(a) * r;
-      dustSpeed[i] = -(0.22 + Math.random() * 0.45);
+      dustSpeed[i] = 0.22 + Math.random() * 0.48;
       dustPhase[i] = Math.random() * Math.PI * 2;
       dustSize[i] = 0.11 + Math.random() * 0.19;
     }
@@ -945,8 +751,8 @@ export class ChristmasScene {
     dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSize, 1));
 
     this.dustMat = new THREE.ShaderMaterial({
-      vertexShader: SNOW_VERTEX,
-      fragmentShader: SNOW_FRAGMENT,
+      vertexShader: DUST_VERTEX,
+      fragmentShader: DUST_FRAGMENT,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -962,10 +768,6 @@ export class ChristmasScene {
     this.scene.add(dustPoints);
   }
 
-  /**
-   * Adapts camera FOV, orbit distance, and tree vertical framing seamlessly
-   * for Portrait Mobile, Landscape Mobile, Tablet, and Desktop widescreen!
-   */
   private updateResponsiveFraming(snap = false) {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
@@ -976,19 +778,20 @@ export class ChristmasScene {
     this.isMobile = w < 768 || h < 540;
 
     if (isPortrait) {
-      this.camera.fov = 47;
-      this.targetRadius = THREE.MathUtils.clamp(19.5 / Math.pow(aspect, 0.36), 21.5, 27.5);
+      this.camera.fov = 48;
+      this.baseResponsiveRadius = THREE.MathUtils.clamp(20.0 / Math.pow(aspect, 0.36), 22.0, 28.0);
       this.rootGroup.position.y = 0.35;
     } else if (isShortLandscape) {
       this.camera.fov = 46;
-      this.targetRadius = 19.6;
+      this.baseResponsiveRadius = 20.0;
       this.rootGroup.position.y = 0.12;
     } else {
-      this.camera.fov = 42;
-      this.targetRadius = 18.6;
+      this.camera.fov = 43;
+      this.baseResponsiveRadius = 19.2;
       this.rootGroup.position.y = 0.2;
     }
 
+    this.targetRadius = this.baseResponsiveRadius;
     if (snap) {
       this.orbitRadius = this.targetRadius;
     }
@@ -1011,12 +814,10 @@ export class ChristmasScene {
       displayPhotos.push(photos[i % photos.length]);
     }
 
-    // Adapt Polaroid resting size gracefully when user has many photos (e.g. 50-100+)
-    // so the tree stays elegant & airy, while focused zoom stays large and crisp!
     const count = displayPhotos.length;
-    this.polaroidBaseScale = count > 45 ? 0.62 : count > 24 ? 0.78 : 1.0;
+    this.polaroidBaseScale = count > 45 ? 0.64 : count > 24 ? 0.78 : 1.0;
 
-    const backTex = createBackCardTexture();
+    const backTex = createCuteBackCardTexture();
     const cardW = 1.48;
     const cardH = 1.8;
     const frontGeo = new THREE.PlaneGeometry(cardW, cardH);
@@ -1025,7 +826,7 @@ export class ChristmasScene {
 
     const backMat = new THREE.MeshBasicMaterial({
       map: backTex,
-      color: 0xc2bab0
+      color: 0xd6d0c8
     });
 
     const goldenAngle = 2.399963229728653;
@@ -1043,7 +844,7 @@ export class ChristmasScene {
 
       const frontMat = new THREE.MeshBasicMaterial({
         map: photo.texture,
-        color: 0xd4d4d4
+        color: 0xdadada
       });
       const frontMesh = new THREE.Mesh(frontGeo, frontMat);
       frontMesh.position.z = 0.026;
@@ -1055,7 +856,6 @@ export class ChristmasScene {
       backMesh.position.z = -0.026;
       group.add(backMesh);
 
-      // Area-balanced cone distribution (denser near wider base, sparser near narrow apex)
       const t = (idx + 0.5) / count;
       const uHeight = count > 24 ? 0.06 + (1 - Math.sqrt(1 - t * 0.96)) * 0.82 : 0.1 + t * 0.74;
       const y = -5.9 + uHeight * 13.0;
@@ -1071,10 +871,9 @@ export class ChristmasScene {
       helper.rotateZ((Math.random() - 0.5) * 0.18);
       const treeRot = helper.rotation.clone();
 
-      // Multi-ring 3D Fibonacci spherical galaxy when scattered so even 70+ photos float cleanly!
       const scatterAngle = idx * goldenAngle;
       const scatterR = count > 24 ? 8.2 + (idx % 5) * 1.45 : 8.2 + (idx % 3) * 1.6;
-      const scatterY = ((t - 0.5) * 2) * (count > 24 ? 6.2 : 3.6) + (Math.random() - 0.5) * 0.6;
+      const scatterY = (t - 0.5) * 2 * (count > 24 ? 6.0 : 3.6) + 1.0 + (Math.random() - 0.5) * 0.6;
       const scatterPos = new THREE.Vector3(
         Math.cos(scatterAngle) * scatterR,
         scatterY,
@@ -1116,6 +915,8 @@ export class ChristmasScene {
     if (this.mode === mode && this.hasEntered) return;
     this.mode = mode;
     this.scatterTarget = mode === 'scatter' ? 1.0 : 0.0;
+    // Gently recenter clearing focus when morphing
+    this.panTarget.set(0, 0.7, 0);
     this.callbacks.onModeChange(mode);
   }
 
@@ -1125,6 +926,18 @@ export class ChristmasScene {
 
   public getMode(): SceneMode {
     return this.mode;
+  }
+
+  public cycleTimeMode(): { mode: TimeMode; label: string } {
+    const mode = this.skyClock.cycleNextMode();
+    const label = getTimeModeLabel(mode, this.skyClock.sample.hour);
+    this.lastEmittedTimeLabel = label;
+    this.callbacks.onTimeLabelChange?.(label);
+    return { mode, label };
+  }
+
+  public getTimeLabel(): string {
+    return getTimeModeLabel(this.skyClock.getMode(), this.skyClock.sample.hour);
   }
 
   public setTheme(themeId: ThemeId) {
@@ -1189,12 +1002,33 @@ export class ChristmasScene {
   }
 
   public applyGestureRotation(normX: number, normY: number) {
+    this.lastUserInteractionAt = this.clock.getElapsedTime();
     this.gestureSpinVelocity = -normX * 0.042;
-    this.targetPhi = THREE.MathUtils.clamp(1.46 + normY * 0.34, 0.72, 2.08);
+    this.targetPhi = THREE.MathUtils.clamp(1.44 + normY * 0.36, 0.72, 1.88);
   }
 
   public clearGestureRotation() {
     this.gestureSpinVelocity = 0;
+  }
+
+  private panCameraInSpace(dx: number, dy: number) {
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    right.y = 0;
+    right.normalize();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    forward.y = 0;
+    forward.normalize();
+
+    const panSpeed = 0.024 * (this.orbitRadius / 18);
+    this.panTarget.addScaledVector(right, -dx * panSpeed);
+    this.panTarget.addScaledVector(forward, dy * panSpeed);
+
+    // Keep free exploration gently bounded inside the snowy wonderland clearing
+    const horizLen = Math.hypot(this.panTarget.x, this.panTarget.z);
+    if (horizLen > 10.5) {
+      this.panTarget.x = (this.panTarget.x / horizLen) * 10.5;
+      this.panTarget.z = (this.panTarget.z / horizLen) * 10.5;
+    }
   }
 
   private bindEvents() {
@@ -1211,9 +1045,8 @@ export class ChristmasScene {
       this.bloomPass.setSize(w, h);
       this.foliageMat.uniforms.uPixelRatio.value = this.pixelRatio;
       this.ribbonMat.uniforms.uPixelRatio.value = this.pixelRatio;
-      this.snowMat.uniforms.uPixelRatio.value = this.pixelRatio;
       this.dustMat.uniforms.uPixelRatio.value = this.pixelRatio;
-      this.skyStarsMat.uniforms.uPixelRatio.value = this.pixelRatio;
+      this.snowWorld.setPixelRatio(this.pixelRatio);
       this.updateResponsiveFraming(false);
     };
 
@@ -1222,17 +1055,23 @@ export class ChristmasScene {
       window.setTimeout(handleResize, 160);
     });
 
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
     const onPointerDown = (e: PointerEvent) => {
       dom.setPointerCapture(e.pointerId);
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.lastUserInteractionAt = this.clock.getElapsedTime();
 
       if (this.activePointers.size === 1) {
+        this.isPanning = e.button === 2 || e.shiftKey;
         this.isDragging = true;
         this.dragMoved = 0;
       } else if (this.activePointers.size === 2) {
         this.isDragging = false;
+        this.isPanning = false;
         const pts = Array.from(this.activePointers.values());
         this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        this.lastMidPoint = { x: (pts[0].x + pts[1].x) * 0.5, y: (pts[0].y + pts[1].y) * 0.5 };
       }
     };
 
@@ -1243,19 +1082,30 @@ export class ChristmasScene {
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.lastUserInteractionAt = this.clock.getElapsedTime();
 
       if (this.activePointers.size === 1 && this.isDragging) {
         this.dragMoved += Math.hypot(dx, dy);
         if (this.focusedIndex === null) {
-          this.targetTheta -= dx * 0.0062;
-          this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.0048, 0.58, 2.18);
+          if (this.isPanning) {
+            this.panCameraInSpace(dx, dy);
+          } else {
+            this.targetTheta -= dx * 0.0062;
+            // Allow sweeping sky views down to snowy ground level without clipping under terrain
+            this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.0048, 0.52, 1.86);
+          }
         }
       } else if (this.activePointers.size === 2) {
         const pts = Array.from(this.activePointers.values());
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         const delta = dist - this.lastPinchDist;
         this.lastPinchDist = dist;
-        this.targetRadius = THREE.MathUtils.clamp(this.targetRadius - delta * 0.032, 10.5, 32.0);
+        this.targetRadius = THREE.MathUtils.clamp(this.targetRadius - delta * 0.035, 9.5, 34.0);
+
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        this.panCameraInSpace(midX - this.lastMidPoint.x, midY - this.lastMidPoint.y);
+        this.lastMidPoint = { x: midX, y: midY };
       }
     };
 
@@ -1263,7 +1113,7 @@ export class ChristmasScene {
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size === 0 && this.isDragging) {
         this.isDragging = false;
-
+        this.isPanning = false;
         if (this.dragMoved < 10 && this.hasEntered) {
           this.handleTap(e.clientX, e.clientY);
         }
@@ -1272,7 +1122,20 @@ export class ChristmasScene {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      this.targetRadius = THREE.MathUtils.clamp(this.targetRadius + e.deltaY * 0.012, 10.5, 32.0);
+      this.lastUserInteractionAt = this.clock.getElapsedTime();
+      this.targetRadius = THREE.MathUtils.clamp(this.targetRadius + e.deltaY * 0.013, 9.5, 34.0);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.activeElement instanceof HTMLInputElement) return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd'].includes(k)) {
+        this.pressedKeys.add(k);
+        this.lastUserInteractionAt = this.clock.getElapsedTime();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      this.pressedKeys.delete(e.key.toLowerCase());
     };
 
     dom.addEventListener('pointerdown', onPointerDown);
@@ -1280,6 +1143,8 @@ export class ChristmasScene {
     dom.addEventListener('pointerup', onPointerUp);
     dom.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
   }
 
   private handleTap(clientX: number, clientY: number) {
@@ -1322,12 +1187,6 @@ export class ChristmasScene {
     const k = 1 - Math.pow(1 - this.themeLerp, 3);
     const t = this.targetTheme;
 
-    this.currentBg.lerp(this.tmpColor.set(t.bgHex), k);
-    this.currentFog.lerp(this.tmpColor.set(t.fogHex), k);
-    if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(this.currentFog);
-    }
-
     this.currentBackdropTint.lerp(this.tmpColor.set(t.backdropTint), k);
     this.currentGroundGlow.lerp(this.tmpColor.set(t.groundGlow), k);
     this.currentFoliagePrimary.lerp(this.tmpColor.set(t.foliagePrimary), k);
@@ -1335,14 +1194,11 @@ export class ChristmasScene {
     this.currentFoliageSparkle.lerp(this.tmpColor.set(t.foliageSparkle), k);
     this.currentRibbonA.lerp(this.tmpColor.set(t.ribbonColorA), k);
     this.currentRibbonB.lerp(this.tmpColor.set(t.ribbonColorB), k);
-    this.currentSnow.lerp(this.tmpColor.set(t.snowColor), k);
     this.currentDust.lerp(this.tmpColor.set(t.dustColor), k);
     this.currentStar.lerp(this.tmpColor.set(t.starColor), k);
     this.currentStarEmissive.lerp(this.tmpColor.set(t.starEmissive), k);
     this.currentFrameRim.lerp(this.tmpColor.set(t.frameRimColor), k);
 
-    this.ambientLight.color.lerp(this.tmpColor.set(t.ambientLight), k);
-    this.keyLight.color.lerp(this.tmpColor.set(t.keyLight), k);
     this.rimLight.color.lerp(this.tmpColor.set(t.rimLight), k);
     this.starLight.color.copy(this.currentStarEmissive);
 
@@ -1393,7 +1249,6 @@ export class ChristmasScene {
     const isShortLandscape = w > h && h < 540;
     const isPortrait = w < h;
 
-    // Fit focused Polaroid cleanly inside both portrait & landscape viewports without overlapping controls
     const focusDist = isShortLandscape ? 5.65 : isPortrait ? 5.25 : 4.75;
     const upOffset = isShortLandscape ? 0.24 : isPortrait ? 0.36 : 0.22;
     const targetScale = isShortLandscape ? 1.04 : isPortrait ? 1.2 : 1.28;
@@ -1448,6 +1303,26 @@ export class ChristmasScene {
 
     this.updateThemeTransition(dt);
 
+    // 1. Dynamic Time-of-Day Sky, Fog & Scene Lighting
+    const sky = this.skyClock.update(dt);
+    this.snowWorld.update(elapsed, dt, sky, this.currentBackdropTint, this.scatterCurrent, this.pixelRatio);
+
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(sky.fogColor);
+    }
+    this.ambientLight.color.copy(sky.ambientColor);
+    this.ambientLight.intensity = sky.ambientIntensity;
+    this.keyLight.color.copy(sky.keyColor);
+    this.keyLight.intensity = sky.keyIntensity;
+    this.keyLight.position.copy(sky.sunDir).multiplyScalar(32);
+
+    // Emit time label smoothly when phase shifts during realtime/cycle
+    const timeLabel = getTimeModeLabel(this.skyClock.getMode(), sky.hour);
+    if (timeLabel !== this.lastEmittedTimeLabel) {
+      this.lastEmittedTimeLabel = timeLabel;
+      this.callbacks.onTimeLabelChange?.(timeLabel);
+    }
+
     const scatterDamp = 1 - Math.exp(-dt * 3.1);
     this.scatterCurrent = THREE.MathUtils.lerp(this.scatterCurrent, this.scatterTarget, scatterDamp);
     const s = this.scatterCurrent;
@@ -1456,31 +1331,57 @@ export class ChristmasScene {
     this.foliageMat.uniforms.uScatter.value = s;
     this.ribbonMat.uniforms.uTime.value = elapsed;
     this.ribbonMat.uniforms.uScatter.value = s;
-    this.snowMat.uniforms.uTime.value = elapsed;
     this.dustMat.uniforms.uTime.value = elapsed;
-    this.skyStarsMat.uniforms.uTime.value = elapsed;
-    this.groundMat.uniforms.uTime.value = elapsed;
-    this.groundMat.uniforms.uOpacity.value = 1.0 - s * 0.72;
+    this.groundGlowMat.uniforms.uTime.value = elapsed;
+    this.groundGlowMat.uniforms.uOpacity.value = (0.35 + sky.nightFactor * 0.65) * (1.0 - s * 0.72);
 
-    if (!this.isDragging && this.focusedIndex === null) {
-      const autoSpeed = Math.abs(this.gestureSpinVelocity) > 0.001
-        ? this.gestureSpinVelocity
-        : (this.hasEntered ? 0.15 : 0.22) * dt;
-      this.targetTheta += autoSpeed;
+    // 2. WASD smooth free-walk inside snowy clearing
+    if (this.pressedKeys.size > 0 && this.focusedIndex === null) {
+      const movePx = 220 * dt;
+      if (this.pressedKeys.has('w')) this.panCameraInSpace(0, movePx);
+      if (this.pressedKeys.has('s')) this.panCameraInSpace(0, -movePx);
+      if (this.pressedKeys.has('a')) this.panCameraInSpace(movePx, 0);
+      if (this.pressedKeys.has('d')) this.panCameraInSpace(-movePx, 0);
     }
 
-    const camDamp = 1 - Math.exp(-dt * 5.8);
+    // 3. Organic 3D Spatial Roaming (gliding altitude, radial breathing & gentle clearing drift!)
+    const idleDuration = elapsed - this.lastUserInteractionAt;
+    if (!this.isDragging && this.focusedIndex === null) {
+      if (Math.abs(this.gestureSpinVelocity) > 0.001) {
+        this.targetTheta += this.gestureSpinVelocity;
+      } else {
+        const roamFactor = THREE.MathUtils.smoothstep(idleDuration, 1.5, 5.5);
+        // Gentle non-uniform sweeping orbit speed
+        const speedWave = 0.13 + 0.045 * Math.sin(elapsed * 0.28);
+        this.targetTheta += (this.hasEntered ? speedWave : 0.18) * dt;
+
+        // Smooth 3D altitude swoop & breathing distance through the snowy clearing
+        if (roamFactor > 0.01) {
+          const desiredPhi = 1.41 + Math.sin(elapsed * 0.24) * 0.2 + Math.cos(elapsed * 0.13) * 0.08;
+          const desiredR = this.baseResponsiveRadius + Math.sin(elapsed * 0.21) * 2.6;
+          this.targetPhi = THREE.MathUtils.lerp(this.targetPhi, desiredPhi, dt * 0.45 * roamFactor);
+          this.targetRadius = THREE.MathUtils.lerp(this.targetRadius, desiredR, dt * 0.38 * roamFactor);
+
+          // Subtle figure-8 spatial drift through the snowy clearing
+          const driftX = Math.sin(elapsed * 0.17) * 1.8;
+          const driftZ = Math.sin(elapsed * 0.34) * 1.1;
+          const driftY = 0.7 + Math.cos(elapsed * 0.22) * 0.55;
+          this.panTarget.lerp(this.tmpVecA.set(driftX, driftY, driftZ), dt * 0.32 * roamFactor);
+        }
+      }
+    }
+
+    const camDamp = 1 - Math.exp(-dt * 5.2);
     this.orbitTheta = THREE.MathUtils.lerp(this.orbitTheta, this.targetTheta, camDamp);
     this.orbitPhi = THREE.MathUtils.lerp(this.orbitPhi, this.targetPhi, camDamp);
     this.orbitRadius = THREE.MathUtils.lerp(this.orbitRadius, this.targetRadius, camDamp);
+    this.panCurrent.lerp(this.panTarget, camDamp);
 
-    const lookY = 0.6;
-    this.camera.position.set(
-      this.orbitRadius * Math.sin(this.orbitPhi) * Math.sin(this.orbitTheta),
-      lookY + this.orbitRadius * Math.cos(this.orbitPhi),
-      this.orbitRadius * Math.sin(this.orbitPhi) * Math.cos(this.orbitTheta)
-    );
-    this.camera.lookAt(0, lookY, 0);
+    const camX = this.panCurrent.x + this.orbitRadius * Math.sin(this.orbitPhi) * Math.sin(this.orbitTheta);
+    const camY = Math.max(-4.4, this.panCurrent.y + this.orbitRadius * Math.cos(this.orbitPhi));
+    const camZ = this.panCurrent.z + this.orbitRadius * Math.sin(this.orbitPhi) * Math.cos(this.orbitTheta);
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(this.panCurrent);
 
     // Animate crisp sculpted crown star
     const starY = THREE.MathUtils.lerp(7.65, 9.6, s) + Math.sin(elapsed * 2.0) * 0.12;
