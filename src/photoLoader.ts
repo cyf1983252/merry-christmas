@@ -6,6 +6,16 @@ export interface LoadedPhoto {
   caption: string;
   date: string;
   isPlaceholder: boolean;
+  ready: boolean;
+}
+
+export interface ProgressivePhotoCallbacks {
+  /** Called immediately once manifest.json is read (~0.1s) with cute ready-to-mount cards */
+  onInitialSlots: (slots: LoadedPhoto[]) => void;
+  /** Called immediately as EACH individual real photo finishes downloading & painting */
+  onPhotoReady: (index: number, photo: LoadedPhoto, loadedCount: number, total: number) => void;
+  /** Called once all photos have finished loading */
+  onAllDone?: (loadedCount: number, total: number) => void;
 }
 
 interface ManifestResponse {
@@ -182,12 +192,10 @@ function drawCuteRibbonBow(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.fillStyle = color;
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = s * 0.08;
-  // Left & right loops
   ctx.beginPath();
   ctx.ellipse(-s * 0.58, -s * 0.06, s * 0.55, s * 0.34, -0.25, 0, Math.PI * 2);
   ctx.ellipse(s * 0.58, -s * 0.06, s * 0.55, s * 0.34, 0.25, 0, Math.PI * 2);
   ctx.fill();
-  // Tails
   ctx.beginPath();
   ctx.moveTo(-s * 0.15, s * 0.12);
   ctx.lineTo(-s * 0.52, s * 0.72);
@@ -198,7 +206,6 @@ function drawCuteRibbonBow(ctx: CanvasRenderingContext2D, x: number, y: number, 
   ctx.lineTo(s * 0.15, s * 0.12);
   ctx.closePath();
   ctx.fill();
-  // Center knot
   ctx.beginPath();
   ctx.arc(0, 0, s * 0.22, 0, Math.PI * 2);
   ctx.fill();
@@ -209,7 +216,6 @@ function drawCuteRibbonBow(ctx: CanvasRenderingContext2D, x: number, y: number, 
 function drawCuteSnowman(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
   ctx.save();
   ctx.translate(x, y);
-  // Body & head
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#9ac4e2';
   ctx.lineWidth = s * 0.07;
@@ -221,15 +227,12 @@ function drawCuteSnowman(ctx: CanvasRenderingContext2D, x: number, y: number, s:
   ctx.arc(0, -s * 0.28, s * 0.36, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  // Red cozy scarf
   ctx.fillStyle = '#e85b6a';
   ctx.fillRect(-s * 0.34, -s * 0.02, s * 0.68, s * 0.15);
   ctx.fillRect(s * 0.12, s * 0.08, s * 0.14, s * 0.32);
-  // Mini top hat
   ctx.fillStyle = '#3b4a62';
   ctx.fillRect(-s * 0.36, -s * 0.63, s * 0.72, s * 0.1);
   ctx.fillRect(-s * 0.22, -s * 0.96, s * 0.44, s * 0.34);
-  // Eyes & carrot nose
   ctx.fillStyle = '#333b48';
   ctx.beginPath();
   ctx.arc(-s * 0.12, -s * 0.33, s * 0.045, 0, Math.PI * 2);
@@ -242,7 +245,6 @@ function drawCuteSnowman(ctx: CanvasRenderingContext2D, x: number, y: number, s:
   ctx.lineTo(0, -s * 0.18);
   ctx.closePath();
   ctx.fill();
-  // Rosy cheeks
   ctx.fillStyle = 'rgba(255, 138, 165, 0.55)';
   ctx.beginPath();
   ctx.arc(-s * 0.2, -s * 0.22, s * 0.065, 0, Math.PI * 2);
@@ -254,35 +256,29 @@ function drawCuteSnowman(ctx: CanvasRenderingContext2D, x: number, y: number, s:
 function drawCuteBear(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
   ctx.save();
   ctx.translate(x, y);
-  // Ears
   ctx.fillStyle = '#c48a52';
   ctx.beginPath();
   ctx.arc(-s * 0.42, -s * 0.38, s * 0.22, 0, Math.PI * 2);
   ctx.arc(s * 0.42, -s * 0.38, s * 0.22, 0, Math.PI * 2);
   ctx.fill();
-  // Face
   ctx.beginPath();
   ctx.arc(0, 0, s * 0.56, 0, Math.PI * 2);
   ctx.fill();
-  // Snout
   ctx.fillStyle = '#f5dfc2';
   ctx.beginPath();
   ctx.ellipse(0, s * 0.15, s * 0.24, s * 0.18, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Eyes & nose
   ctx.fillStyle = '#3b2819';
   ctx.beginPath();
   ctx.arc(-s * 0.2, -s * 0.08, s * 0.065, 0, Math.PI * 2);
   ctx.arc(s * 0.2, -s * 0.08, s * 0.065, 0, Math.PI * 2);
   ctx.arc(0, s * 0.08, s * 0.075, 0, Math.PI * 2);
   ctx.fill();
-  // Rosy cheeks
   ctx.fillStyle = 'rgba(244, 132, 148, 0.55)';
   ctx.beginPath();
   ctx.arc(-s * 0.33, s * 0.1, s * 0.09, 0, Math.PI * 2);
   ctx.arc(s * 0.33, s * 0.1, s * 0.09, 0, Math.PI * 2);
   ctx.fill();
-  // Cute mini Santa hat
   ctx.fillStyle = '#df4853';
   ctx.beginPath();
   ctx.moveTo(-s * 0.42, -s * 0.42);
@@ -369,25 +365,21 @@ function drawCuteGiftBox(ctx: CanvasRenderingContext2D, x: number, y: number, s:
 function drawCuteCocoa(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
   ctx.save();
   ctx.translate(x, y);
-  // Handle
   ctx.strokeStyle = '#df6f58';
   ctx.lineWidth = s * 0.13;
   ctx.beginPath();
   ctx.arc(s * 0.44, s * 0.08, s * 0.22, -Math.PI / 2, Math.PI / 2);
   ctx.stroke();
-  // Cup body
   ctx.fillStyle = '#df6f58';
   ctx.beginPath();
   ctx.roundRect(-s * 0.46, -s * 0.24, s * 0.92, s * 0.72, s * 0.18);
   ctx.fill();
-  // Whipped cream top
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(-s * 0.2, -s * 0.26, s * 0.2, 0, Math.PI * 2);
   ctx.arc(0, -s * 0.34, s * 0.23, 0, Math.PI * 2);
   ctx.arc(s * 0.2, -s * 0.26, s * 0.2, 0, Math.PI * 2);
   ctx.fill();
-  // Tiny heart on cup
   drawTinyHeart(ctx, 0, s * 0.12, s * 0.2, '#fff5ee');
   ctx.restore();
 }
@@ -395,7 +387,6 @@ function drawCuteCocoa(ctx: CanvasRenderingContext2D, x: number, y: number, s: n
 function drawCuteReindeer(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
   ctx.save();
   ctx.translate(x, y);
-  // Antlers
   ctx.strokeStyle = '#7e5233';
   ctx.lineWidth = s * 0.1;
   ctx.lineCap = 'round';
@@ -409,12 +400,10 @@ function drawCuteReindeer(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.moveTo(s * 0.35, -s * 0.66);
   ctx.lineTo(s * 0.18, -s * 0.8);
   ctx.stroke();
-  // Head
   ctx.fillStyle = '#b98253';
   ctx.beginPath();
   ctx.ellipse(0, 0, s * 0.48, s * 0.46, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Eyes & bright red Rudolph nose
   ctx.fillStyle = '#332014';
   ctx.beginPath();
   ctx.arc(-s * 0.17, -s * 0.08, s * 0.06, 0, Math.PI * 2);
@@ -442,7 +431,6 @@ function drawCuteMoonAndCloud(ctx: CanvasRenderingContext2D, x: number, y: numbe
   ctx.beginPath();
   ctx.arc(s * 0.2, -s * 0.2, s * 0.38, 0, Math.PI * 2);
   ctx.fill();
-  // Cute fluffy cloud overlapping bottom
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(-s * 0.28, s * 0.34, s * 0.22, 0, Math.PI * 2);
@@ -463,28 +451,23 @@ function drawPolaroidShell(
   const style = CUTE_FRAMES[styleIndex % CUTE_FRAMES.length];
   const scale = w / 512;
 
-  // Soft pastel gradient paper background (replaces plain white!)
   const paperGrad = ctx.createLinearGradient(0, 0, w, h);
   paperGrad.addColorStop(0, style.bgTop);
   paperGrad.addColorStop(1, style.bgBottom);
   ctx.fillStyle = paperGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Cute subtle polka-dot / winter confetti backdrop pattern
   ctx.fillStyle = style.dotColor;
   const step = 30 * scale;
   for (let row = 0; row * step < h + step; row++) {
     for (let col = 0; col * step < w + step; col++) {
       const ox = (row % 2) * (step * 0.5);
-      const cx = col * step + ox;
-      const cy = row * step;
       ctx.beginPath();
-      ctx.arc(cx, cy, 3.2 * scale, 0, Math.PI * 2);
+      ctx.arc(col * step + ox, row * step, 3.2 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  // Soft pastel inner card dashed stitch border
   ctx.save();
   ctx.strokeStyle = style.borderColor;
   ctx.lineWidth = 2.4 * scale;
@@ -494,13 +477,11 @@ function drawPolaroidShell(
   ctx.stroke();
   ctx.restore();
 
-  // Cute corner sparkles & mini motifs around top corners & bottom Polaroid strip
   const bottomMidY = h - 66 * scale;
   const leftIconX = 64 * scale;
   const rightIconX = w - 64 * scale;
   const iconSize = 24 * scale;
 
-  // Small festive accents in top corners
   drawTinyStar(ctx, 20 * scale, 20 * scale, 7.5 * scale, style.accentColor);
   drawTinyStar(ctx, w - 20 * scale, 20 * scale, 7.5 * scale, style.accentColor);
 
@@ -543,7 +524,6 @@ function drawPolaroidShell(
       break;
   }
 
-  // Cute bottom caption / default cozy tag pill
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   const mainLabel = caption || style.tagText;
@@ -556,6 +536,45 @@ function drawPolaroidShell(
     ctx.font = `italic ${Math.round(15 * scale)}px Georgia, serif`;
     ctx.fillText(date, w / 2, bottomMidY + 16 * scale);
   }
+}
+
+// Lightweight shared loading-card textures (only 8 canvases created once, instant 0ms mount!)
+let cachedLoadingTextures: THREE.CanvasTexture[] | null = null;
+function getLoadingCardTexture(styleIndex: number): THREE.CanvasTexture {
+  if (!cachedLoadingTextures) {
+    cachedLoadingTextures = CUTE_FRAMES.map((style, idx) => {
+      const w = 320;
+      const h = 390;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      drawPolaroidShell(ctx, w, h, '', '', idx);
+
+      const px = 18;
+      const py = 18;
+      const pw = w - 36;
+      const ph = 285;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 10);
+      ctx.clip();
+      const g = ctx.createLinearGradient(px, py, px, py + ph);
+      g.addColorStop(0, style.accentSoft);
+      g.addColorStop(1, style.bgTop);
+      ctx.fillStyle = g;
+      ctx.fillRect(px, py, pw, ph);
+      drawTinySnowflake(ctx, px + pw / 2, py + ph * 0.45, 32, style.accentColor);
+      ctx.fillStyle = style.accentColor;
+      ctx.font = '500 16px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('正在冲印回忆 ✨', px + pw / 2, py + ph * 0.72);
+      ctx.restore();
+
+      return configureCrispTexture(canvas);
+    });
+  }
+  return cachedLoadingTextures[styleIndex % cachedLoadingTextures.length];
 }
 
 export function createCuteBackCardTexture(): THREE.CanvasTexture {
@@ -572,7 +591,6 @@ export function createCuteBackCardTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Cute diagonal holiday gift-wrap polka & snowflake pattern
   ctx.fillStyle = 'rgba(218, 134, 146, 0.22)';
   for (let y = 24; y < h; y += 36) {
     for (let x = 22; x < w; x += 36) {
@@ -658,7 +676,8 @@ function createPlaceholderTexture(scene: (typeof PLACEHOLDER_SCENES)[number], in
     texture: configureCrispTexture(canvas),
     caption: scene.caption,
     date: scene.date,
-    isPlaceholder: true
+    isPlaceholder: true,
+    ready: true
   };
 }
 
@@ -725,7 +744,6 @@ function createPhotoPolaroidTexture(
   ctx.fillRect(px, py, pw, ph);
   ctx.restore();
 
-  // Crisp soft inner photo frame border
   ctx.save();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
   ctx.lineWidth = Math.max(2, 2.5 * scale);
@@ -738,11 +756,18 @@ function createPhotoPolaroidTexture(
     texture: configureCrispTexture(canvas),
     caption,
     date,
-    isPlaceholder: false
+    isPlaceholder: false,
+    ready: true
   };
 }
 
-export async function loadAllPhotos(): Promise<LoadedPhoto[]> {
+/**
+ * Streams photos progressively with a concurrent worker pool:
+ * 1. Immediately mounts ALL cute Polaroid frames onto the tree (~0.1s after manifest.json).
+ * 2. Downloads & renders each real photo concurrently (8 workers) and live-swaps each frame
+ *    the instant it finishes — zero blocking, instant click-to-view!
+ */
+export async function streamAllPhotos(callbacks: ProgressivePhotoCallbacks): Promise<void> {
   try {
     const res = await fetch('./photos/manifest.json', {
       cache: 'no-cache',
@@ -751,38 +776,60 @@ export async function loadAllPhotos(): Promise<LoadedPhoto[]> {
     if (!res.ok) throw new Error('No manifest');
     const data = (await res.json()) as ManifestResponse;
     const list = data.photos ?? [];
+
     if (list.length === 0) {
-      return PLACEHOLDER_SCENES.map((s, idx) => createPlaceholderTexture(s, idx));
+      const placeholders = PLACEHOLDER_SCENES.map((s, idx) => createPlaceholderTexture(s, idx));
+      callbacks.onInitialSlots(placeholders);
+      callbacks.onAllDone?.(placeholders.length, placeholders.length);
+      return;
     }
 
+    // 1. Mount lightweight cute loading cards onto the tree IMMEDIATELY!
+    const initialSlots: LoadedPhoto[] = list.map((item, idx) => {
+      const filename = item.url.split('/').pop() ?? '';
+      const override = SITE_CONFIG.photoCaptions[filename];
+      return {
+        texture: getLoadingCardTexture(idx),
+        caption: override?.caption ?? item.caption ?? '',
+        date: override?.date ?? item.date ?? '',
+        isPlaceholder: false,
+        ready: false
+      };
+    });
+    callbacks.onInitialSlots(initialSlots);
+
+    // 2. Concurrent worker pool (8 simultaneous downloads, never stalled by a single slow request)
     const useCompact = list.length > 24;
-    const loaded: Array<LoadedPhoto | null> = [];
-    for (let i = 0; i < list.length; i += 10) {
-      const batch = list.slice(i, i + 10);
-      const batchRes = await Promise.all(
-        batch.map(async (item, offset) => {
-          const globalIdx = i + offset;
-          const filename = item.url.split('/').pop() ?? '';
-          const override = SITE_CONFIG.photoCaptions[filename];
-          const caption = override?.caption ?? item.caption ?? '';
-          const date = override?.date ?? item.date ?? '';
-          try {
-            const img = await loadImage(item.url);
-            return createPhotoPolaroidTexture(img, caption, date, globalIdx, useCompact);
-          } catch {
-            return null;
-          }
-        })
-      );
-      loaded.push(...batchRes);
-    }
+    const total = list.length;
+    let nextIdx = 0;
+    let loadedCount = 0;
 
-    const valid = loaded.filter((x): x is LoadedPhoto => x !== null);
-    if (valid.length === 0) {
-      return PLACEHOLDER_SCENES.map((s, idx) => createPlaceholderTexture(s, idx));
-    }
-    return valid;
+    const worker = async () => {
+      while (nextIdx < total) {
+        const idx = nextIdx++;
+        const item = list[idx];
+        const filename = item.url.split('/').pop() ?? '';
+        const override = SITE_CONFIG.photoCaptions[filename];
+        const caption = override?.caption ?? item.caption ?? '';
+        const date = override?.date ?? item.date ?? '';
+
+        try {
+          const img = await loadImage(item.url);
+          const readyPhoto = createPhotoPolaroidTexture(img, caption, date, idx, useCompact);
+          loadedCount++;
+          callbacks.onPhotoReady(idx, readyPhoto, loadedCount, total);
+        } catch {
+          // Keep cute frame if an individual photo fails
+        }
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(8, total) }, () => worker());
+    await Promise.all(workers);
+    callbacks.onAllDone?.(loadedCount, total);
   } catch {
-    return PLACEHOLDER_SCENES.map((s, idx) => createPlaceholderTexture(s, idx));
+    const placeholders = PLACEHOLDER_SCENES.map((s, idx) => createPlaceholderTexture(s, idx));
+    callbacks.onInitialSlots(placeholders);
+    callbacks.onAllDone?.(placeholders.length, placeholders.length);
   }
 }

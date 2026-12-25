@@ -906,6 +906,24 @@ export class ChristmasScene {
     });
   }
 
+  /**
+   * Live-swaps an individual Polaroid's texture the millisecond its real photo finishes downloading!
+   */
+  public updatePhotoAt(photoIndex: number, photo: LoadedPhoto) {
+    if (this.polaroids.length === 0) return;
+    // Update every card slot mapped to this photo index
+    for (const card of this.polaroids) {
+      if (card.index === photoIndex) {
+        card.photo = photo;
+        const mat = card.frontMesh.material;
+        if (mat instanceof THREE.MeshBasicMaterial) {
+          mat.map = photo.texture;
+          mat.needsUpdate = true;
+        }
+      }
+    }
+  }
+
   public enterExperience() {
     this.hasEntered = true;
     this.setMode('tree');
@@ -982,17 +1000,29 @@ export class ChristmasScene {
     if (this.focusedIndex !== null) {
       this.clearFocus();
     } else {
-      this.focusPhoto(0);
+      this.focusNextPhoto(1);
     }
   }
 
   public focusNextPhoto(step = 1) {
     if (this.polaroids.length === 0) return;
     if (this.focusedIndex === null) {
-      this.focusPhoto(0);
-    } else {
-      this.focusPhoto(this.focusedIndex + step);
+      // Prefer the first already-downloaded real photo so clicking "看照片" shows a crisp real photo instantly!
+      const firstReady = this.polaroids.findIndex((c) => c.photo.ready);
+      this.focusPhoto(firstReady >= 0 ? firstReady : 0);
+      return;
     }
+
+    // Step to the next ready photo if available, otherwise step sequentially
+    const total = this.polaroids.length;
+    for (let offset = 1; offset <= total; offset++) {
+      const candidate = (((this.focusedIndex + step * offset) % total) + total) % total;
+      if (this.polaroids[candidate].photo.ready) {
+        this.focusPhoto(candidate);
+        return;
+      }
+    }
+    this.focusPhoto(this.focusedIndex + step);
   }
 
   public clearFocus() {

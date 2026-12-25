@@ -1,7 +1,7 @@
 import './styles.css';
 import { SITE_CONFIG } from './config';
 import { THEMES, THEME_ORDER, type ThemeId } from './themes';
-import { loadAllPhotos } from './photoLoader';
+import { streamAllPhotos } from './photoLoader';
 import { ChristmasScene, type SceneMode } from './scene/ChristmasScene';
 import { MusicPlayer } from './audio/MusicPlayer';
 import { HandGestureController } from './gesture/HandGestureController';
@@ -194,11 +194,25 @@ async function bootstrap() {
     scene.enterExperience();
     void music.play();
 
-    // Only load personal photos AFTER password gate is passed!
+    // Stream personal photos progressively AFTER password gate is passed!
+    // Cute frames mount immediately (~0.1s), and real photos pop in live as each finishes downloading!
     if (!photosLoaded) {
       photosLoaded = true;
-      void loadAllPhotos().then((photos) => {
-        scene.setPhotos(photos);
+      void streamAllPhotos({
+        onInitialSlots: (slots) => {
+          scene.setPhotos(slots);
+          if (slots.length > 0 && !slots[0].ready) {
+            showToast(`正在冲印 ${slots.length} 张回忆照片，已可随时点击查看 ✨`, 2400);
+          }
+        },
+        onPhotoReady: (idx, photo) => {
+          scene.updatePhotoAt(idx, photo);
+        },
+        onAllDone: (loadedCount) => {
+          if (loadedCount > 0) {
+            showToast(`✨ ${loadedCount} 张专属回忆照片已全部点亮`, 2000);
+          }
+        }
       });
     }
   };
